@@ -145,15 +145,18 @@ macOS 14 runner on November 2, 2026; see the
 
 ### Temporary minimatch compatibility patch
 
-The dependency overrides replace minimatch 10 with 11.0.3 to address
-[GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249).
-Minimatch 11 removes `matchOne()`, which `@actions/glob` 0.7.0 uses for partial
+The `@actions/glob` 0.7.0 dependency range, `minimatch@^10.2.5`, resolves to
+10.2.6 on a fresh install. That version remains affected by
+[GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) and
+[GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4).
+A glob-scoped override requires `minimatch@^11.0.10` and the lockfile records
+the tested version. Minimatch 11 removes `matchOne()`, which glob uses for partial
 path matching. The tracked patch in `patches/` switches that call to the public
 `match(path, true)` API, preserving path normalization and the existing root
 handling. Glob disables brace expansion and minimatch negation, so this call
 evaluates the same single pattern without applying exclusion twice.
 
-`npm ci` runs the existing `prepare` lifecycle, which now applies the patch with
+`npm ci` runs the `prepare` lifecycle, which applies the patch with
 `patch-package --error-on-fail` before bundling. Keep development dependencies
 installed when rebuilding; do not bypass lifecycle scripts for release builds.
 The glob version is pinned to the patched version, and a patch mismatch fails
@@ -162,17 +165,18 @@ patched consumer; installing dependencies is not required to run the action.
 The build also removes trailing whitespace preserved by ncc from dependency
 sources, so regenerated artifacts pass the repository's whitespace checks.
 
-`dependency-compat.test.js` exercises real cache glob traversal, including
+`dependency-compat.test.js` exercises Azure Blob XML parsing, block-list
+serialization, structured service errors, and real cache glob traversal, including
 nested and excluded paths, dot-directories, missing paths, and workspaces with
 spaces or Unicode, character classes, and literal brackets. These tests also run on Linux
 and macOS CI. ESLint's nested minimatch dependency can update the shared
 `@isaacs/nonrecursive-glob-match` used by the runtime cache traversal; regenerate
 the bundle and rerun these consumer tests for such development-tool updates.
-Remove the glob
-pin, patch, and patch-package when a released `@actions/glob` supports a patched
-minimatch version directly; remove the minimatch override when its consumers
-no longer resolve vulnerable versions. Rerun the compatibility tests and
-regenerate `dist/` before removing either workaround.
+Reevaluate the glob pin, minimatch override, patch, and patch-package when a
+released `@actions/glob` can resolve a fixed minimatch version through its
+declared range. Verify a fresh lockfile resolution with both npm audits,
+rerun the compatibility tests, and regenerate `dist/` before removing the
+workaround.
 
 ## Supported platforms and architectures
 
