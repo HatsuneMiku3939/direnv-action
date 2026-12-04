@@ -40,7 +40,9 @@
     "vitest": "^5.1.2"
   },
   "overrides": {
-    "minimatch@^10.2.5": "11.0.3",
-    "@actions/glob": "0.7.0"
+    "@actions/glob": {
+      ".": "0.7.0",
+      "minimatch": "^11.0.10"
+    }
   }
 }
