@@ -1,6 +1,6 @@
 {
   "name": "direnv-action",
-  "version": "1.4.12",
+  "version": "1.4.13",
   "description": "Provides environment variables via direnv",
   "type": "module",
   "main": "index.js",
