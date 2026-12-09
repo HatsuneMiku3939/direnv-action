@@ -15,7 +15,7 @@ inputs:
   direnvVersion:
     description: 'direnv version to use'
     required: true
-    default: '2.37.1'
+    default: '2.38.2'
   direnvChecksum:
     description: 'Optional SHA-256 checksum for the downloaded direnv binary'
     required: false
