@@ -34,7 +34,7 @@ The action performs the following steps:
 
 ## Inputs
 
-- `direnvVersion`: The `direnv` version to use. Default: `2.37.1`.
+- `direnvVersion`: The `direnv` version to use. Default: `2.38.2`.
 - `direnvChecksum`: Optional SHA-256 checksum for the downloaded `direnv` binary. Default: `''`.
 - `masks`: A comma-separated list of environment variable names to mask. Default: `''`.
 - `required`: A newline-delimited list of environment variable names that must be exported. Default: `''`.
@@ -51,7 +51,7 @@ Examples below pin the current release, `v1.4.12`. If you prefer compatible upda
 ```yaml
 uses: HatsuneMiku3939/direnv-action@v1.4.12
 with:
-  direnvVersion: 2.37.1
+  direnvVersion: 2.38.2
   masks: SECRET1, SECRET2
 ```
 
@@ -63,8 +63,8 @@ expected digest yourself, set `direnvChecksum` to either a plain SHA-256 hex dig
 ```yaml
 uses: HatsuneMiku3939/direnv-action@v1.4.12
 with:
-  direnvVersion: 2.37.1
-  direnvChecksum: sha256:1f1b93dd6f38523fde26dfac96151ef9d31a374e3005cd3345fb93555ae0c9b5
+  direnvVersion: 2.38.2
+  direnvChecksum: sha256:148820a187930d36ca6a204504e5cdb30d8396cd1a97e64c3b3f10d793c11247
 ```
 
 To evaluate the `.envrc` in a subdirectory, set `path` explicitly:
