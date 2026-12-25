@@ -1,7 +1,7 @@
 diff --git a/node_modules/@actions/glob/lib/internal-pattern.js b/node_modules/@actions/glob/lib/internal-pattern.js
 --- a/node_modules/@actions/glob/lib/internal-pattern.js
 +++ b/node_modules/@actions/glob/lib/internal-pattern.js
-@@ -101,7 +101,7 @@
+@@ -101,17 +101,62 @@
          if (pathHelper.dirname(itemPath) === itemPath) {
              return this.rootRegExp.test(itemPath);
          }
@@ -10,3 +10,62 @@ diff --git a/node_modules/@actions/glob/lib/internal-pattern.js b/node_modules/@
      }
      /**
       * Escapes glob patterns within a path
+      */
+     static globEscape(s) {
+-        return (IS_WINDOWS ? s : s.replace(/\\/g, '\\\\')) // escape '\' on Linux/macOS
+-            .replace(/(\[)(?=[^/]+\])/g, '[[]') // escape '[' when ']' follows within the path segment
+-            .replace(/\?/g, '[?]') // escape '?'
+-            .replace(/\*/g, '[*]'); // escape '*'
++        // Scan each '/'-delimited segment linearly so '[' is escaped iff a non-adjacent ']'
++        // follows before the next '/', preserving multi-bracket, native-path, and
++        // line-terminator semantics without regex lookahead backtracking.
++        let escaped = '';
++        let segmentStart = 0;
++        while (segmentStart < s.length) {
++            const slashIndex = s.indexOf('/', segmentStart);
++            const segmentEnd = slashIndex === -1 ? s.length : slashIndex;
++            let lastCloseBracket = -1;
++            for (let i = segmentEnd - 1; i >= segmentStart; i--) {
++                if (s[i] === ']') {
++                    lastCloseBracket = i;
++                    break;
++                }
++            }
++            let chunkStart = segmentStart;
++            for (let i = segmentStart; i < segmentEnd; i++) {
++                const c = s[i];
++                let replacement = '';
++                if (c === '\\' && !IS_WINDOWS) {
++                    replacement = '\\\\';
++                }
++                else if (c === '[' && i + 1 < lastCloseBracket) {
++                    replacement = '[[]';
++                }
++                else if (c === '?') {
++                    replacement = '[?]';
++                }
++                else if (c === '*') {
++                    replacement = '[*]';
++                }
++                if (replacement) {
++                    if (i > chunkStart) {
++                        escaped += s.slice(chunkStart, i);
++                    }
++                    escaped += replacement;
++                    chunkStart = i + 1;
++                }
++            }
++            if (chunkStart < segmentEnd) {
++                escaped += s.slice(chunkStart, segmentEnd);
++            }
++            if (slashIndex === -1) {
++                break;
++            }
++            escaped += '/';
++            segmentStart = slashIndex + 1;
++        }
++        return escaped;
+     }
+     /**
+      * Normalizes slashes and ensures absolute root
+      */

@@ -1,0 +1,255 @@
+name: "cache-round-trip"
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  cache-round-trip:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'fix/glob-advisory-469'
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            direnv-checksum: sha256:c0443e4600e4b93ec253e663fff18b5fb490cc555b1fc72f0ab22beaa2bb9810
+          - os: macos-26
+            direnv-checksum: sha256:dd053025ecae958118b3db2292721464e68da4fb319b80905a4cebba5ba9f069
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Prepare disposable local JS action
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          HARNESS_DIR=".cache-round-trip-harness"
+          rm -rf "$HARNESS_DIR"
+          mkdir -p "$HARNESS_DIR"
+
+          cat <<'ACTION_YML' > "${HARNESS_DIR}/action.yml"
+          name: cache-round-trip-harness
+          description: Disposable local JS action for remote cache round-trip verification
+          runs:
+            using: node24
+            main: index.cjs
+          ACTION_YML
+
+          cat <<'LAUNCHER_CJS' > "${HARNESS_DIR}/index.cjs"
+          'use strict';
+
+          const { spawnSync } = require('node:child_process');
+          const path = require('node:path');
+
+          const result = spawnSync('bash', [path.join(__dirname, 'verify.sh')], {
+            cwd: path.dirname(__dirname),
+            env: process.env,
+            stdio: 'inherit',
+          });
+
+          if (result.error) {
+            console.error(result.error);
+            process.exit(1);
+          }
+
+          if (result.signal) {
+            console.error(`Round-trip script terminated by signal ${result.signal}`);
+            process.exit(1);
+          }
+
+          process.exit(result.status ?? 1);
+          LAUNCHER_CJS
+
+          cat <<'ROUNDTRIP_SH' > "${HARNESS_DIR}/verify.sh"
+          set -euo pipefail
+
+          if [[ -z "${ACTIONS_RUNTIME_TOKEN:-}" ]]; then
+            echo "Error: ACTIONS_RUNTIME_TOKEN is unavailable; remote cache service cannot be verified." >&2
+            exit 1
+          fi
+
+          if [[ -z "${ACTIONS_RESULTS_URL:-}" ]]; then
+            echo "Error: ACTIONS_RESULTS_URL is unavailable; remote cache v2 service cannot be verified." >&2
+            exit 1
+          fi
+
+          REPO_ROOT="$PWD"
+          ACTION_ENTRY="${REPO_ROOT}/dist/index.js"
+          if [[ ! -f "$ACTION_ENTRY" ]]; then
+            echo "Error: committed bundle not found at ${ACTION_ENTRY}" >&2
+            exit 1
+          fi
+
+          RUN_DIR="${RUNNER_TEMP}/cache-rt-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${RUNNER_OS}-${RUNNER_ARCH:-unknown}"
+          ISOLATED_WORKSPACE="${RUN_DIR}/workspace"
+          FIXTURE_DIR="${RUN_DIR}/fixture"
+
+          rm -rf "$RUN_DIR"
+          mkdir -p "$ISOLATED_WORKSPACE" "$FIXTURE_DIR"
+
+          cat <<'ENVRC' > "${FIXTURE_DIR}/.envrc"
+          export CACHE_ROUND_TRIP_FIXTURE="round-trip-ok"
+          ENVRC
+
+          assert_log_contains() {
+            local log_file="$1"
+            local expected="$2"
+            if ! grep -Fq -- "$expected" "$log_file"; then
+              echo "Assertion failed: expected ${log_file} to contain: ${expected}" >&2
+              return 1
+            fi
+          }
+
+          assert_log_not_contains() {
+            local log_file="$1"
+            local unexpected="$2"
+            if grep -Fq -- "$unexpected" "$log_file"; then
+              echo "Assertion failed: expected ${log_file} NOT to contain: ${unexpected}" >&2
+              return 1
+            fi
+          }
+
+          assert_github_env_var() {
+            local env_file="$1"
+            local target_key="$2"
+            local expected_value="$3"
+            local line delim value
+            while IFS= read -r line; do
+              if [[ "$line" == "${target_key}<<"* ]]; then
+                delim="${line#*<<}"
+                if [[ -z "$delim" ]]; then
+                  echo "Assertion failed: empty delimiter for ${target_key} in ${env_file}" >&2
+                  return 1
+                fi
+                IFS= read -r value || break
+                IFS= read -r line || break
+                if [[ "$value" == "$expected_value" && "$line" == "$delim" ]]; then
+                  return 0
+                fi
+                echo "Assertion failed: ${target_key} in ${env_file} had unexpected value or closing delimiter" >&2
+                return 1
+              fi
+            done < "$env_file"
+            echo "Assertion failed: ${target_key} not found in ${env_file}" >&2
+            return 1
+          }
+
+          run_action() {
+            local label="$1"
+            local step_dir="${RUN_DIR}/${label}"
+            local tool_cache="${step_dir}/tool-cache"
+            local temp_dir="${step_dir}/temp"
+            local env_file="${step_dir}/github-env"
+            local path_file="${step_dir}/github-path"
+            local log_file="${step_dir}/output.log"
+
+            mkdir -p "$tool_cache" "$temp_dir"
+            : > "$env_file"
+            : > "$path_file"
+
+            (
+              cd "$FIXTURE_DIR"
+              env \
+                GITHUB_WORKSPACE="$ISOLATED_WORKSPACE" \
+                RUNNER_TOOL_CACHE="$tool_cache" \
+                RUNNER_TEMP="$temp_dir" \
+                GITHUB_ENV="$env_file" \
+                GITHUB_PATH="$path_file" \
+                INPUT_DIRENVVERSION="$DIRENV_VERSION" \
+                INPUT_DIRENVCHECKSUM="$DIRENV_CHECKSUM" \
+                INPUT_PATH="." \
+                INPUT_REQUIRED="CACHE_ROUND_TRIP_FIXTURE" \
+                INPUT_MASKS="" \
+                node "$ACTION_ENTRY"
+            ) 2>&1 | tee "$log_file"
+          }
+
+          verify_invocation_outputs() {
+            local label="$1"
+            local step_dir="${RUN_DIR}/${label}"
+            local expected_tool_cache="${step_dir}/tool-cache"
+            local env_file="${step_dir}/github-env"
+            local path_file="${step_dir}/github-path"
+            local bin_dir actual_version
+
+            assert_github_env_var "$env_file" "CACHE_ROUND_TRIP_FIXTURE" "round-trip-ok"
+
+            bin_dir="$(head -n 1 "$path_file")"
+            if [[ -z "$bin_dir" ]]; then
+              echo "Assertion failed (${label}): captured GITHUB_PATH is empty" >&2
+              return 1
+            fi
+
+            if [[ "$bin_dir" != "${expected_tool_cache}/"* ]]; then
+              echo "Assertion failed (${label}): expected captured path under ${expected_tool_cache}/, got ${bin_dir}" >&2
+              return 1
+            fi
+
+            if [[ ! -x "${bin_dir}/direnv" ]]; then
+              echo "Assertion failed (${label}): direnv binary not executable at ${bin_dir}/direnv" >&2
+              return 1
+            fi
+
+            actual_version="$("${bin_dir}/direnv" version)"
+            if [[ "$actual_version" != "$DIRENV_VERSION" ]]; then
+              echo "Assertion failed (${label}): expected direnv version ${DIRENV_VERSION}, got ${actual_version}" >&2
+              return 1
+            fi
+
+            if [[ -e "${ISOLATED_WORKSPACE}/.direnv-action" ]]; then
+              echo "Assertion failed (${label}): temporary ${ISOLATED_WORKSPACE}/.direnv-action was not cleaned up" >&2
+              return 1
+            fi
+
+            echo "Verified ${label}: CACHE_ROUND_TRIP_FIXTURE=round-trip-ok, direnv=${actual_version} at ${bin_dir}"
+          }
+
+          COLD_LOG="${RUN_DIR}/cold/output.log"
+          WARM_LOG="${RUN_DIR}/warm/output.log"
+
+          echo "=== Invocation 1: cold run (expect cache miss, download, and remote cache save) ==="
+          run_action "cold"
+
+          assert_log_contains "$COLD_LOG" "direnv not found in tool-cache, restoring from cache..."
+          assert_log_contains "$COLD_LOG" "direnv not found in cache, installing "
+          assert_log_contains "$COLD_LOG" "saving to cache..."
+          assert_log_not_contains "$COLD_LOG" "direnv found in tool-cache"
+          assert_log_not_contains "$COLD_LOG" "direnv restored from cache, key:"
+          verify_invocation_outputs "cold"
+
+          echo "=== Invocation 2: warm run (fresh tool-cache, expect remote cache restore without download) ==="
+          run_action "warm"
+
+          assert_log_contains "$WARM_LOG" "direnv not found in tool-cache, restoring from cache..."
+          assert_log_contains "$WARM_LOG" "direnv restored from cache, key:"
+          assert_log_not_contains "$WARM_LOG" "direnv found in tool-cache"
+          assert_log_not_contains "$WARM_LOG" "direnv not found in cache, installing "
+          assert_log_not_contains "$WARM_LOG" "saving to cache..."
+          verify_invocation_outputs "warm"
+
+          BIN_DIR_1="$(head -n 1 "${RUN_DIR}/cold/github-path")"
+          BIN_DIR_2="$(head -n 1 "${RUN_DIR}/warm/github-path")"
+          if [[ "$BIN_DIR_1" == "$BIN_DIR_2" ]]; then
+            echo "Assertion failed: cold and warm invocations reused the same tool-cache directory (${BIN_DIR_1})" >&2
+            exit 1
+          fi
+          ROUNDTRIP_SH
+
+      - name: Verify remote cache round-trip using committed dist/index.js
+        uses: ./.cache-round-trip-harness
+        env:
+          DIRENV_VERSION: "2.32.3"
+          DIRENV_CHECKSUM: ${{ matrix.direnv-checksum }}
