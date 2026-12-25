@@ -8,7 +8,8 @@
     "lint": "eslint index.js index.test.js dependency-compat.test.js scripts/*.js",
     "prepare": "patch-package --error-on-fail && ncc build index.js -o dist --source-map && node scripts/normalize-dist.js",
     "test": "vitest run",
-    "all": "npm run lint && npm run prepare && npm run test"
+    "all": "npm run lint && npm run prepare && npm run test",
+    "audit:verify-glob-exception": "node scripts/verify-glob-audit-exception.js"
   },
   "repository": {
     "type": "git",

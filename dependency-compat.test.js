@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'vitest';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { createRequire, findPackageJSON } from 'node:module';
@@ -10,7 +10,9 @@ const cacheURL = import.meta.resolve('@actions/cache');
 const { resolvePaths } = await import(new URL('./internal/cacheUtils.js', cacheURL).href);
 const globPackagePath = findPackageJSON('@actions/glob', cacheURL);
 const globPackage = JSON.parse(await readFile(globPackagePath, 'utf8'));
-const glob = await import(pathToFileURL(join(dirname(globPackagePath), globPackage.main)).href);
+const globDir = dirname(globPackagePath);
+const glob = await import(pathToFileURL(join(globDir, globPackage.main)).href);
+const { Pattern } = await import(pathToFileURL(join(globDir, 'lib', 'internal-pattern.js')).href);
 const fixtures = [];
 
 // Exercise the CommonJS storage client reached through the cache dependency.
@@ -126,4 +128,78 @@ test('cache glob preserves character classes and literal bracket matching', asyn
   expect((await literal.glob()).map((file) => relative(root, file))).toEqual([
     join('nested', '[literal].txt'),
   ]);
+});
+
+test.each([
+  '[a][bc]',
+  '[[nested]]',
+  'empty[]dir',
+  'dir?1',
+  'dir*1',
+])('cache relative traversal escapes glob metacharacters in cwd %s', async (name) => {
+  const root = await mkdtemp(join(tmpdir(), 'direnv-glob-'));
+  fixtures.push(root);
+  const workspace = join(root, name);
+  const cache = join(workspace, '.direnv-action');
+  await mkdir(join(cache, 'nested'), { recursive: true });
+  await writeFile(join(cache, 'direnv'), 'fixture binary');
+  await writeFile(join(cache, 'nested', 'metadata'), 'fixture metadata');
+
+  const resolvedWorkspace = await realpath(workspace);
+  const previousCwd = process.cwd();
+  const previousWorkspace = process.env.GITHUB_WORKSPACE;
+  try {
+    process.chdir(resolvedWorkspace);
+    process.env.GITHUB_WORKSPACE = resolvedWorkspace;
+
+    // Relative paths force @actions/glob to escape process.cwd() via Pattern.globEscape.
+    expect(await resolvePaths(['.direnv-action'])).toEqual(['.direnv-action']);
+    expect(await resolvePaths(['./.direnv-action'])).toEqual(['.direnv-action']);
+
+    const globber = await glob.create('.direnv-action');
+    expect((await globber.glob()).map((file) => relative(resolvedWorkspace, file)).sort()).toEqual([
+      '.direnv-action',
+      join('.direnv-action', 'direnv'),
+      join('.direnv-action', 'nested'),
+      join('.direnv-action', 'nested', 'metadata'),
+    ].sort());
+  } finally {
+    process.chdir(previousCwd);
+    if (previousWorkspace === undefined) {
+      delete process.env.GITHUB_WORKSPACE;
+    } else {
+      process.env.GITHUB_WORKSPACE = previousWorkspace;
+    }
+  }
+});
+
+const escapedBackslash = process.platform === 'win32' ? '\\' : '\\\\';
+
+test.each([
+  ['', ''],
+  ['/', '/'],
+  ['///', '///'],
+  ['/workspace/.direnv-action', '/workspace/.direnv-action'],
+  ['workspace with spaces/작업 공간', 'workspace with spaces/작업 공간'],
+  ['/tmp/[a]/file', '/tmp/[[]a]/file'],
+  ['[a]/', '[[]a]/'],
+  ['/tmp/[a][bc]/file', '/tmp/[[]a][[]bc]/file'],
+  ['/tmp/[[nested]]/file', '/tmp/[[][[]nested]]/file'],
+  ['/tmp/[a]foo[bar]/file', '/tmp/[[]a]foo[[]bar]/file'],
+  ['/tmp/[]/file', '/tmp/[]/file'],
+  ['/tmp/[]]/file', '/tmp/[[]]]/file'],
+  ['/tmp/[[]/file', '/tmp/[[][]/file'],
+  ['/tmp/[open/file', '/tmp/[open/file'],
+  ['/tmp/a[b/c]d', '/tmp/a[b/c]d'],
+  ['/tmp/a[b]c[d/e]', '/tmp/a[[]b]c[d/e]'],
+  ['/tmp/a?b*c/file', '/tmp/a[?]b[*]c/file'],
+  ['/tmp/[?][*]/file', '/tmp/[[][?]][[][*]]/file'],
+  ['/tmp/a\\b[c]/file', `/tmp/a${escapedBackslash}b[[]c]/file`],
+  ['/tmp/[\\]/file', `/tmp/[[]${escapedBackslash}]/file`],
+  ['/tmp/[a\nb]/file', '/tmp/[[]a\nb]/file'],
+  ['/tmp/[a\rb]/file', '/tmp/[[]a\rb]/file'],
+  ['/tmp/[a\u2028b]/file', '/tmp/[[]a\u2028b]/file'],
+  ['/tmp/[a\u2029b]/file', '/tmp/[[]a\u2029b]/file'],
+])('globEscape preserves ordinary escaping grammar for %j', (input, expected) => {
+  expect(Pattern.globEscape(input)).toBe(expected);
 });

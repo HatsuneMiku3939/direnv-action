@@ -143,7 +143,7 @@ the checksum for the `direnv.darwin-arm64` binary. GitHub retired the previous
 macOS 14 runner on November 2, 2026; see the
 [runner retirement announcement](https://github.blog/changelog/2026-10-01-github-actions-macos-14-runner-image-retirement/).
 
-### Temporary minimatch compatibility patch
+### Temporary `@actions/glob` compatibility and defensive patch
 
 The `@actions/glob` 0.7.0 dependency range, `minimatch@^10.2.5`, resolves to
 10.2.6 on a fresh install. That version remains affected by
@@ -156,6 +156,21 @@ path matching. The tracked patch in `patches/` switches that call to the public
 handling. Glob disables brace expansion and minimatch negation, so this call
 evaluates the same single pattern without applying exclusion twice.
 
+The same tracked patch also includes a narrow defensive backport for
+[GHSA-2gwh-2hvc-7qgh](https://github.com/advisories/GHSA-2gwh-2hvc-7qgh) in
+`Pattern.globEscape()`. Rather than directly backporting upstream
+`actions/toolkit` commit `f1d6d994406ccf553f554631c8aeff565b051950`
+(`/(\[)(?!\[{500})([^/]+\])/g`), the patch replaces the lookahead regex with
+bounded linear scans over each `/`-delimited segment. The upstream regex
+consumes everything through the last `]` greedily, which skips escaping later
+`[` groups in ordinary multi-bracket segments (such as `[a][bc]` or
+`[[nested]]`) and across Windows `\` separators, and relies on a 500-character
+cutoff instead of linear scanning. The linear-scan implementation preserves the
+original escaping grammar, native path separator/backslash handling, and JS
+line-terminator behavior in `O(n)` time. Package-version audit findings for
+`@actions/glob@0.7.0` remain until a fixed `@actions/glob` version is released
+and consumable through `@actions/cache`.
+
 `npm ci` runs the `prepare` lifecycle, which applies the patch with
 `patch-package --error-on-fail` before bundling. Keep development dependencies
 installed when rebuilding; do not bypass lifecycle scripts for release builds.
@@ -167,16 +182,17 @@ sources, so regenerated artifacts pass the repository's whitespace checks.
 
 `dependency-compat.test.js` exercises Azure Blob XML parsing, block-list
 serialization, structured service errors, and real cache glob traversal, including
-nested and excluded paths, dot-directories, missing paths, and workspaces with
-spaces or Unicode, character classes, and literal brackets. These tests also run on Linux
+nested and excluded paths, dot-directories, missing paths, workspaces with
+spaces, Unicode, or glob metacharacters in `process.cwd()`, character classes,
+literal brackets, and `Pattern.globEscape()` grammar. These tests also run on Linux
 and macOS CI. ESLint's nested minimatch dependency can update the shared
 `@isaacs/nonrecursive-glob-match` used by the runtime cache traversal; regenerate
 the bundle and rerun these consumer tests for such development-tool updates.
 Reevaluate the glob pin, minimatch override, patch, and patch-package when a
 released `@actions/glob` can resolve a fixed minimatch version through its
-declared range. Verify a fresh lockfile resolution with both npm audits,
-rerun the compatibility tests, and regenerate `dist/` before removing the
-workaround.
+declared range and includes the `globEscape` fix. Verify a fresh lockfile
+resolution with both npm audits, rerun the compatibility tests, and regenerate
+`dist/` before removing the workaround.
 
 ## Supported platforms and architectures
 
