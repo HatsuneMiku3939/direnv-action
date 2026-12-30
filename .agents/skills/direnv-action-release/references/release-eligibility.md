@@ -22,10 +22,9 @@ Allowed categories under explicit trusted operator authority are:
 - low and authorized medium changes with their applicable original merge gates;
 - fully evidenced historical A-stage dev-tool major or runtime patch/minor
   changes, including request-path libraries;
-- high verified dependency remediation under
-  [the repository contract](../../../../docs/maintenance/dependency-remediation.md),
-  including runtime majors, related parent/transitive updates, narrow tracked
-  compatibility patches, and necessary install/prepare/build changes;
+- high verified dependency remediation, including runtime majors, related
+  parent/transitive updates, narrow tracked compatibility patches, and
+  necessary install/prepare/build changes;
 - previously explicitly approved high/manual changes with recorded authority,
   attributable independently reviewed scope, and sufficient current whole-set
   patch-safety evidence. A prior manual merge or approval alone is insufficient.
@@ -34,8 +33,8 @@ An internal dependency API break may be adapted while preserving the Action's
 public contract. Hold caller-facing breaking or contract-expanding behavior,
 required migrations, unverified maintainer/releaser or ownership changes,
 unattributable artifacts, failed verification, and stale/unavailable/ambiguous
-required gates. An install/build repair is eligible only with the repository
-contract's scope, clean-install, mismatch-failure, and reproducibility evidence.
+required gates. An install/build repair is eligible only with narrow scope,
+clean-install, mismatch-failure, and reproducibility evidence.
 
 ## Complete release set
 

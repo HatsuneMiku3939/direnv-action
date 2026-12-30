@@ -45,7 +45,7 @@ npm, push directly to master, or publish minor/major releases automatically.
 
 ## Adopted design and canonical contract
 
-The parent implemented [the canonical remediation contract](../maintenance/dependency-remediation.md).
+The parent implemented the canonical remediation contract (`docs/maintenance/dependency-remediation.md`).
 It owns authority, identity, scope, validation, companion sequencing, retry
 bounds, and partial results. The release eligibility reference owns complete-set
 publication eligibility. This plan tracks decisions and rollout rather than

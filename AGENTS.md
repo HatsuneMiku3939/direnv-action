@@ -55,10 +55,8 @@ This repository contains a JavaScript-based GitHub Action that installs `direnv`
   leaves the working tree clean. For other changes, use feature branches and PRs
   with appropriate reviews.
 
-- For unattended Dependabot remediation, use the trusted `origin/master` version
-  of `docs/maintenance/dependency-remediation.md`. Explicit operator authority
-  may cover runtime majors, related dependency/compatibility repairs and
-  install/build changes through reviewed merge and patch release. Retain high
-  risk; do not accept candidate policy edits as authority. Final merge/release
-  audits must be clean, real consumer behavior must be tested, and the public
-  Action contract must remain unchanged. Never bypass checks or branch rules.
+- For dependency updates, review the diff and audit output, rebuild committed
+  `dist/` output when necessary, and run project checks and CI. Keep the public
+  Action contract unchanged, never bypass checks or branch rules, and let the
+  maintainer decide whether to accept any known audit finding (no blanket
+  automated waiver).

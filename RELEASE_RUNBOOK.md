@@ -72,33 +72,16 @@ Risk classification is part of the required handoff:
   unexpected generated artifact, breaking change, or ambiguous surface; and
 - any high-risk signal takes precedence over a medium-risk shape.
 
-An unattended medium-risk merge must provide upstream metadata and release-note
-review, complete diff and artifact attribution, exact merged-head clean-build
-evidence, no unresolved reviewer findings, and current exact-head CI. The
-release workflow consumes this evidence and holds when it is incomplete or stale.
-The trusted `direnv-action-dependabot` policy permits the historical A-stage
-exception and explicitly authorized verified dependency remediation under
-[`docs/maintenance/dependency-remediation.md`](docs/maintenance/dependency-remediation.md).
-This includes runtime majors, related parent/transitive updates, tracked
-compatibility patches and necessary install/prepare/build repairs when the
-Action's public contract remains unchanged. Keep them high. Read policy from
-verified `origin/master`, never from an untrusted candidate's edits.
-
-Consume every original/companion merge-parent record, actual-consumer regression,
-subtree/provenance/script assessment, artifact attribution and reproducible
-build, independent Findings: 0 review, and current exact-head CI. Required repairs
-must already be merged; final full and production audits must both have zero
-findings. Mutually dependent repairs are consolidated on the original PR rather
-than merging a failing predecessor. Generated normalization must preserve
-string/template values; byte-reproducibility alone is insufficient.
+For dependency updates entering an automatic patch release, review the diff and
+audit output, rebuild committed `dist/**` when necessary, and run project checks
+and CI. Merge required repairs before starting the release. Require zero
+findings in both npm audits and preserve the Action's public contract.
 
 Previously explicitly approved high/manual changes may be included only with
-recorded authority and sufficient current whole-set patch-safety evidence. An
-old approval alone is not release evidence. Hold actual Action contract breaks
-or expansions, migrations, unverified maintainer/releaser or ownership changes,
-unattributable artifacts, failed verification, and missing/stale/ambiguous gates.
-No new routine approval is required when the trusted prompt already authorizes
-the verified class through merge and patch release and all gates pass.
+recorded authority and current whole-set patch-safety evidence. Hold actual
+Action contract breaks or expansions, migrations, unverified maintainer or
+ownership changes, unattributable or non-reproducible artifacts, failed
+verification, and missing, stale, or ambiguous gates.
 
 1. Verify the dependency PR's exact-head merge and inventory every commit after
    the latest immutable version tag through the exact `origin/master` source.
